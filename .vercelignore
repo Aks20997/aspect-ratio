@@ -1,0 +1,32 @@
+# Dependency directories
+node_modules/
+.next/
+.vercel/
+out/
+build/
+dist/
+
+# Design files
+*.psd
+
+# Tests & fixtures
+tests/
+
+# TS build info
+*.tsbuildinfo
+tsconfig.tsbuildinfo
+
+# Debug files & logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Environment files
+.env*
+
+# Documentation and notes
+*.md
+doc/
+scratch/
