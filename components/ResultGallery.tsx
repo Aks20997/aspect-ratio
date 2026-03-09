@@ -98,3 +98,5 @@ export default function ResultGallery({ result }: ResultGalleryProps) {
 }
 
 // Simulated update: feat: design responsive result gallery component
+
+// Simulated update: feat: design responsive result gallery component
