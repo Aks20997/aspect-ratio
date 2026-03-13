@@ -73,3 +73,5 @@ export async function extractVisibleLayers(psdBuffer: Buffer): Promise<Record<st
 }
 
 // Simulated update: feat: extract layer data from PSD
+
+// Simulated update: feat: extract layer data from PSD
