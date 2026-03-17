@@ -39,3 +39,5 @@ export async function GET(req: NextRequest) {
 }
 
 // Simulated update: feat: implement asset download route with aspect ratio queries
+
+// Simulated update: feat: implement asset download route with aspect ratio queries
