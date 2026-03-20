@@ -165,3 +165,5 @@ export async function classifyLayers(
 // Simulated update: feat: implement image classification using Claude Vision
 
 // Simulated update: feat: handle retry backoff on API rate limit
+
+// Simulated update: feat: implement image classification using Claude Vision
