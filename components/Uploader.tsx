@@ -220,3 +220,5 @@ export default function Uploader({ onUploadSuccess, onUploadStart }: UploaderPro
 }
 
 // Simulated update: fix: adjust mobile drag-and-drop overlay spacing
+
+// Simulated update: fix: adjust mobile drag-and-drop overlay spacing
