@@ -17,8 +17,11 @@ export function getAIProvider(
 ): AIProvider {
   const pId = providerId.toLowerCase();
   if (pId === 'openai') {
-    const apiKey = headers.get('x-openai-key') || '';
-    const baseUrl = headers.get('x-openai-base') || undefined;
+    // Prefer the server-side env var (OPENAI_API_KEY / OPENAI_API_BASE); fall back
+    // to a per-request header only if a client still sends one.
+    const apiKey = headers.get('x-openai-key') || process.env.OPENAI_API_KEY || '';
+    const baseUrl =
+      headers.get('x-openai-base') || process.env.OPENAI_API_BASE || undefined;
     return new OpenAIProvider(apiKey, modelName, baseUrl);
   }
   throw new Error(`Unsupported AI provider: ${providerId} (this build is OpenAI-only)`);

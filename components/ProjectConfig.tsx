@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { getClientPrefs, ClientPreferences } from '@/lib/storage/clientPrefs';
-import { Settings, Play, ShieldAlert, CheckSquare, Square } from 'lucide-react';
+import { useState } from 'react';
+import { Settings, Play, CheckSquare, Square } from 'lucide-react';
 
 // Fixed pipeline models — analysis/vision runs on GPT-5, image generation on GPT Image 2.
+// The OpenAI API key is configured server-side via environment variables, so the
+// frontend carries no provider/key settings.
 const ANALYSIS_PROVIDER_ID = 'openai';
 const ANALYSIS_MODEL_ID = 'gpt-5';
 const GENERATION_PROVIDER_ID = 'openai';
@@ -23,12 +24,7 @@ interface ProjectConfigProps {
 }
 
 export default function ProjectConfig({ onStartGeneration, isGenerating, hasFile }: ProjectConfigProps) {
-  const [prefs, setPrefs] = useState<ClientPreferences | null>(null);
   const [selectedRatios, setSelectedRatios] = useState<string[]>(['9x16', '4x5', '16x9']);
-
-  useEffect(() => {
-    setPrefs(getClientPrefs());
-  }, []);
 
   const handleRatioToggle = (ratio: string) => {
     if (selectedRatios.includes(ratio)) {
@@ -49,18 +45,6 @@ export default function ProjectConfig({ onStartGeneration, isGenerating, hasFile
       targetRatios: selectedRatios,
     });
   };
-
-  // Gate the run on the OpenAI key being present so we fail clearly up front.
-  const getCredentialError = (): string | null => {
-    if (!prefs) return null;
-    const creds = prefs[ANALYSIS_PROVIDER_ID as keyof ClientPreferences];
-    if (!creds || !creds.enabled || !creds.apiKey) {
-      return 'OpenAI API key is not configured.';
-    }
-    return null;
-  };
-
-  const selectedError = getCredentialError();
 
   return (
     <div className="bg-white/[0.02] border border-white/5 rounded-3xl p-6 backdrop-blur-md space-y-6">
@@ -108,21 +92,10 @@ export default function ProjectConfig({ onStartGeneration, isGenerating, hasFile
         </div>
       </div>
 
-      {/* API Key Warnings */}
-      {selectedError && (
-        <div className="bg-rose-950/20 border border-rose-500/20 rounded-xl p-3 flex items-start gap-2.5">
-          <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-          <div className="text-xs text-rose-300 leading-normal">
-            <p className="font-semibold">Credentials Required</p>
-            <p className="mt-0.5">{selectedError}</p>
-          </div>
-        </div>
-      )}
-
       {/* Action Button */}
       <button
         onClick={handleRun}
-        disabled={isGenerating || !hasFile || selectedRatios.length === 0 || selectedError !== null}
+        disabled={isGenerating || !hasFile || selectedRatios.length === 0}
         className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 disabled:from-zinc-800 disabled:to-zinc-800 disabled:text-zinc-600 disabled:cursor-not-allowed text-white font-semibold py-3.5 rounded-xl shadow-lg hover:shadow-violet-500/10 active:scale-98 transition-all text-sm"
       >
         <Play className="w-4 h-4" />
