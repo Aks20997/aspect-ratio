@@ -77,4 +77,8 @@ export class GoogleProvider implements AIProvider {
       throw new Error(`Gemini generateImage failed: ${error.message || error}`);
     }
   }
+
+  async editImage(_imageBuffer: Buffer, _prompt: string, _size?: string): Promise<Buffer> {
+    throw new Error('Google provider does not support image editing.');
+  }
 }

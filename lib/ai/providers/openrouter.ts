@@ -65,4 +65,8 @@ export class OpenRouterProvider implements AIProvider {
   async generateImage(prompt: string): Promise<Buffer> {
     throw new Error('OpenRouter does not support image generation.');
   }
+
+  async editImage(_imageBuffer: Buffer, _prompt: string, _size?: string): Promise<Buffer> {
+    throw new Error('OpenRouter does not support image editing.');
+  }
 }

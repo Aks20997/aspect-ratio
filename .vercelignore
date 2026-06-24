@@ -30,3 +30,7 @@ yarn-error.log*
 *.md
 doc/
 scratch/
+
+# Exclude Assets
+Assets/
+../Assets/

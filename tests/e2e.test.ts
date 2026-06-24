@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { parsePsdBuffer } from '../lib/psd/parser';
@@ -7,6 +7,17 @@ import { computeHeuristicConstraints } from '../lib/ai/structuralEngine';
 import { solveLayoutHeuristics } from '../lib/engine/planner';
 import { generateExpandedBackground } from '../lib/engine/backgrounds';
 import { renderComposition } from '../lib/engine/renderer';
+import { runOrchestrationPipeline } from '../lib/pipeline/orchestrator';
+
+vi.mock('../lib/ai/factory', () => {
+  return {
+    getAIProvider: () => ({
+      analyzeImage: async () => 'Mocked prompt expansion description',
+      generateText: async () => 'ping',
+      generateImage: async () => Buffer.from('mock image buffer content'),
+    }),
+  };
+});
 
 describe('AI PSD Aspect Ratio Adapter - End-to-End Pipeline E2E Test', () => {
   const fixturePath = path.resolve(__dirname, 'fixtures/sample.psd');
@@ -110,5 +121,39 @@ describe('AI PSD Aspect Ratio Adapter - End-to-End Pipeline E2E Test', () => {
 
     // Clean up test file output
     await fs.unlink(renderResult.outputPath).catch(() => {});
+  });
+
+  it('should successfully run the orchestration pipeline with a JPG file using the AI GPT-5 -> GPT Image 2 flow', async () => {
+    const jpgFixturePath = path.resolve(__dirname, 'fixtures/1.jpg');
+    const fileStat = await fs.stat(jpgFixturePath);
+    expect(fileStat.size).toBeGreaterThan(0);
+
+    const options = {
+      psdFilePath: jpgFixturePath,
+      analysisProviderId: 'openai',
+      analysisModelId: 'gpt-5',
+      generationProviderId: 'openai',
+      generationModelId: 'gpt-image-2',
+      targetRatios: ['9x16', '16x9'],
+      headers: { get: () => '' },
+    };
+
+    const logs: string[] = [];
+    const result = await runOrchestrationPipeline(options, (msg) => {
+      logs.push(msg);
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.outputs.length).toBe(2);
+    expect(result.originalDimensions.width).toBeGreaterThan(0);
+    expect(result.originalDimensions.height).toBeGreaterThan(0);
+
+    // Verify files were generated on disk and clean up
+    for (const output of result.outputs) {
+      const outputPath = path.join(process.cwd(), 'tmp', 'outputs', output.filename);
+      const fileExists = await fs.stat(outputPath).then(() => true).catch(() => false);
+      expect(fileExists).toBe(true);
+      await fs.unlink(outputPath).catch(() => {});
+    }
   });
 });

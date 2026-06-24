@@ -50,3 +50,7 @@ AGENTS.md
 CLAUDE.md
 
 doc
+
+# Exclude Assets
+Assets/
+../Assets/

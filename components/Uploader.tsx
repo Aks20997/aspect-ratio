@@ -31,8 +31,8 @@ export default function Uploader({ onUploadSuccess, onUploadStart }: UploaderPro
   const validateAndUpload = (selectedFile: File) => {
     // PSD files have application/x-photoshop or application/photoshop type, or .psd extension
     const extension = selectedFile.name.split('.').pop()?.toLowerCase();
-    if (extension !== 'psd') {
-      setErrorMessage('Please select a valid Photoshop (.psd) file.');
+    if (extension !== 'psd' && extension !== 'jpg' && extension !== 'jpeg') {
+      setErrorMessage('Please select a valid Photoshop (.psd) or JPEG (.jpg, .jpeg) file.');
       setStatus('error');
       return;
     }
@@ -120,7 +120,7 @@ export default function Uploader({ onUploadSuccess, onUploadStart }: UploaderPro
         type="file"
         ref={fileInputRef}
         onChange={handleFileChange}
-        accept=".psd"
+        accept=".psd,.jpg,.jpeg"
         className="hidden"
       />
 
@@ -142,7 +142,7 @@ export default function Uploader({ onUploadSuccess, onUploadStart }: UploaderPro
               <UploadCloud className="w-8 h-8 text-zinc-400 group-hover:text-violet-400 transition-colors" />
             </div>
             <div>
-              <p className="text-zinc-200 font-medium">Drag & drop your PSD file here</p>
+              <p className="text-zinc-200 font-medium">Drag & drop your PSD or JPG file here</p>
               <p className="text-zinc-400 text-xs mt-1">or click to browse from files (Max 100MB)</p>
             </div>
           </div>

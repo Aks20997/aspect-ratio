@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
             analysisProviderId: analysisProviderId || 'google',
             analysisModelId: analysisModelId || 'gemini-1.5-flash',
             generationProviderId: generationProviderId || 'openai',
-            generationModelId: generationModelId || 'dall-e-3',
+            generationModelId: generationModelId || 'gpt-image-2',
             targetRatios,
             headers: headersAdapter,
           };

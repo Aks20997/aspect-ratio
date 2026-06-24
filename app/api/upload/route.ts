@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { UPLOADS_DIR, saveFile } from '@/lib/storage/fs';
 import { parsePsdBuffer } from '@/lib/psd/parser';
+import sharp from 'sharp';
 
 export async function POST(req: NextRequest) {
   try {
@@ -28,15 +29,33 @@ export async function POST(req: NextRequest) {
     const sanitizedName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9.\-_]/g, '_')}`;
     const filePath = await saveFile(UPLOADS_DIR, sanitizedName, buffer);
 
-    // Parse the PSD metadata to verify it is valid and return layout structure to the client
+    const isJpg = file.name.toLowerCase().endsWith('.jpg') || file.name.toLowerCase().endsWith('.jpeg');
+
     let metadata;
-    try {
-      metadata = parsePsdBuffer(buffer);
-    } catch (parseError: any) {
-      return NextResponse.json(
-        { error: `Invalid PSD file format: ${parseError.message || parseError}` },
-        { status: 400 }
-      );
+    if (isJpg) {
+      try {
+        const imageMetadata = await sharp(buffer).metadata();
+        metadata = {
+          width: imageMetadata.width || 0,
+          height: imageMetadata.height || 0,
+          layers: [],
+        };
+      } catch (parseError: any) {
+        return NextResponse.json(
+          { error: `Invalid JPG file format: ${parseError.message || parseError}` },
+          { status: 400 }
+        );
+      }
+    } else {
+      // Parse the PSD metadata to verify it is valid and return layout structure to the client
+      try {
+        metadata = parsePsdBuffer(buffer);
+      } catch (parseError: any) {
+        return NextResponse.json(
+          { error: `Invalid PSD file format: ${parseError.message || parseError}` },
+          { status: 400 }
+        );
+      }
     }
 
     return NextResponse.json({
@@ -46,7 +65,7 @@ export async function POST(req: NextRequest) {
       metadata,
     });
   } catch (error: any) {
-    console.error('PSD Upload Error:', error);
+    console.error('Upload Error:', error);
     return NextResponse.json(
       { error: `Upload processing failed: ${error.message || error}` },
       { status: 500 }

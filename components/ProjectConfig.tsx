@@ -49,12 +49,12 @@ export default function ProjectConfig({ onStartGeneration, isGenerating, hasFile
       if (!mId) return;
     }
     
-    // Default fallback generation model is openai:dall-e-3
+    // Default fallback generation model is openai:gpt-image-2
     onStartGeneration({
       analysisProviderId: pId,
       analysisModelId: mId,
       generationProviderId: 'openai',
-      generationModelId: 'dall-e-3',
+      generationModelId: 'gpt-image-2',
       targetRatios: selectedRatios,
     });
   };
