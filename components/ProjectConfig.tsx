@@ -1,10 +1,14 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { getAnalysisModels, getGenerationModels, PROVIDER_REGISTRY } from '@/lib/ai/registry';
+import { useEffect, useState } from 'react';
 import { getClientPrefs, ClientPreferences } from '@/lib/storage/clientPrefs';
 import { Settings, Play, ShieldAlert, CheckSquare, Square } from 'lucide-react';
-import Link from 'next/link';
+
+// Fixed pipeline models — analysis/vision runs on GPT-5, image generation on GPT Image 2.
+const ANALYSIS_PROVIDER_ID = 'openai';
+const ANALYSIS_MODEL_ID = 'gpt-5';
+const GENERATION_PROVIDER_ID = 'openai';
+const GENERATION_MODEL_ID = 'gpt-image-2';
 
 interface ProjectConfigProps {
   onStartGeneration: (config: {
@@ -20,21 +24,10 @@ interface ProjectConfigProps {
 
 export default function ProjectConfig({ onStartGeneration, isGenerating, hasFile }: ProjectConfigProps) {
   const [prefs, setPrefs] = useState<ClientPreferences | null>(null);
-  const [selectedAnalysis, setSelectedAnalysis] = useState('');
-  const [selectedGeneration, setSelectedGeneration] = useState('');
-  const [customModelId, setCustomModelId] = useState('');
   const [selectedRatios, setSelectedRatios] = useState<string[]>(['9x16', '4x5', '16x9']);
 
   useEffect(() => {
     setPrefs(getClientPrefs());
-    const models = getAnalysisModels();
-    if (models.length > 0) {
-      setSelectedAnalysis(`${models[0].providerId}:${models[0].model.id}`);
-    }
-    const genModels = getGenerationModels();
-    if (genModels.length > 0) {
-      setSelectedGeneration(`${genModels[0].providerId}:${genModels[0].model.id}`);
-    }
   }, []);
 
   const handleRatioToggle = (ratio: string) => {
@@ -46,109 +39,36 @@ export default function ProjectConfig({ onStartGeneration, isGenerating, hasFile
   };
 
   const handleRun = () => {
-    if (!selectedAnalysis || selectedRatios.length === 0) return;
-    
-    let [pId, mId] = selectedAnalysis.split(':');
-    if (mId === 'custom') {
-      mId = customModelId.trim();
-      if (!mId) return;
-    }
-
-    const [genPId, genMId] = (selectedGeneration || 'openai:gpt-image-2').split(':');
+    if (selectedRatios.length === 0) return;
 
     onStartGeneration({
-      analysisProviderId: pId,
-      analysisModelId: mId,
-      generationProviderId: genPId,
-      generationModelId: genMId,
+      analysisProviderId: ANALYSIS_PROVIDER_ID,
+      analysisModelId: ANALYSIS_MODEL_ID,
+      generationProviderId: GENERATION_PROVIDER_ID,
+      generationModelId: GENERATION_MODEL_ID,
       targetRatios: selectedRatios,
     });
   };
 
-  // Check if credentials exist for the selected analysis model
-  const getSelectedProviderError = (): string | null => {
-    if (!prefs || !selectedAnalysis) return null;
-    const [pId] = selectedAnalysis.split(':');
-    const creds = prefs[pId as keyof ClientPreferences];
+  // Gate the run on the OpenAI key being present so we fail clearly up front.
+  const getCredentialError = (): string | null => {
+    if (!prefs) return null;
+    const creds = prefs[ANALYSIS_PROVIDER_ID as keyof ClientPreferences];
     if (!creds || !creds.enabled || !creds.apiKey) {
-      return `API key for ${PROVIDER_REGISTRY[pId]?.name || pId} is not configured or disabled.`;
+      return 'OpenAI API key is not configured.';
     }
     return null;
   };
 
-  const selectedError = getSelectedProviderError();
-  const analysisModelsList = getAnalysisModels();
+  const selectedError = getCredentialError();
 
   return (
     <div className="bg-white/[0.02] border border-white/5 rounded-3xl p-6 backdrop-blur-md space-y-6">
-      <div className="flex items-center justify-between border-b border-white/5 pb-4">
+      <div className="flex items-center gap-2 border-b border-white/5 pb-4">
         <h3 className="text-lg font-semibold text-white flex items-center gap-2">
           <Settings className="w-5 h-5 text-violet-400" />
           Pipeline Options
         </h3>
-        <Link
-          href="/settings"
-          className="text-xs text-violet-400 hover:text-violet-300 transition-colors flex items-center gap-1"
-        >
-          Manage API Keys &rarr;
-        </Link>
-      </div>
-
-      {/* Model Selection */}
-      <div className="space-y-2">
-        <label className="block text-xs font-semibold text-zinc-400">Analysis & Vision Model</label>
-        <select
-          value={selectedAnalysis}
-          onChange={(e) => setSelectedAnalysis(e.target.value)}
-          disabled={isGenerating}
-          className="w-full bg-zinc-950/80 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500 disabled:opacity-50"
-        >
-          {analysisModelsList.map(({ providerId, model }) => (
-            <option key={`${providerId}:${model.id}`} value={`${providerId}:${model.id}`}>
-              {PROVIDER_REGISTRY[providerId]?.name} - {model.name}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {selectedAnalysis.endsWith(':custom') && (
-        <div className="space-y-2 animate-fadeIn">
-          <label className="block text-xs font-semibold text-zinc-400">Custom Google Model ID</label>
-          <input
-            type="text"
-            value={customModelId}
-            onChange={(e) => setCustomModelId(e.target.value)}
-            disabled={isGenerating}
-            placeholder="e.g. gemini-2.0-flash"
-            className="w-full bg-zinc-950/80 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500"
-          />
-        </div>
-      )}
-
-      {/* Generation Model Selection */}
-      <div className="space-y-2">
-        <label className="block text-xs font-semibold text-zinc-400">Image Generation Model</label>
-        <select
-          value={selectedGeneration}
-          onChange={(e) => setSelectedGeneration(e.target.value)}
-          disabled={isGenerating}
-          className="w-full bg-zinc-950/80 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500 disabled:opacity-50"
-        >
-          {getGenerationModels().map(({ providerId, model }) => (
-            <option key={`${providerId}:${model.id}`} value={`${providerId}:${model.id}`}>
-              {PROVIDER_REGISTRY[providerId]?.name} - {model.name}
-            </option>
-          ))}
-        </select>
-        {selectedGeneration && (
-          <p className="text-[10px] text-zinc-500 leading-snug">
-            {
-              getGenerationModels().find(
-                ({ providerId, model }) => `${providerId}:${model.id}` === selectedGeneration
-              )?.model.description
-            }
-          </p>
-        )}
       </div>
 
       {/* Target Ratios */}

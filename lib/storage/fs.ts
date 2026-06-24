@@ -1,8 +1,13 @@
 import { promises as fs } from 'fs';
 import * as path from 'path';
+import * as os from 'os';
 
-// Define the root temporary directory inside the project workspace to bypass permissions/compatibility issues on Windows.
-const TMP_ROOT = path.resolve(process.cwd(), 'tmp');
+// On Vercel (and other serverless runtimes) the project directory is read-only;
+// only the OS temp dir (`/tmp`) is writable. Locally we keep files under the
+// project workspace for convenience and to avoid Windows permission quirks.
+const TMP_ROOT = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'aspect-ratio')
+  : path.resolve(/*turbopackIgnore: true*/ process.cwd(), 'tmp');
 
 export const UPLOADS_DIR = path.join(TMP_ROOT, 'uploads');
 export const LAYERS_DIR = path.join(TMP_ROOT, 'layers');

@@ -103,47 +103,50 @@ async function runImageAdaptationFlow(
     onProgress
   );
 
-  const outputs: PipelineResultFile[] = [];
+  // 3. Adapt to all target ratios with the real image in context — in PARALLEL.
+  //    Each ratio is an independent model call, so running them concurrently
+  //    cuts wall-clock time roughly N-fold versus a sequential loop.
+  const validRatios = options.targetRatios.filter((r) => TARGET_RATIOS[r]);
+  onProgress(`Adapting ${validRatios.length} aspect ratio(s) in parallel...`);
 
-  // 3. Adapt to each target ratio with the real image in context.
-  for (const ratioKey of options.targetRatios) {
-    const dim = TARGET_RATIOS[ratioKey];
-    if (!dim) continue;
+  const outputs = await Promise.all(
+    validRatios.map(async (ratioKey): Promise<PipelineResultFile> => {
+      const dim = TARGET_RATIOS[ratioKey]!;
+      onProgress(`Adapting to ${dim.name} (${dim.width}x${dim.height})...`);
 
-    onProgress(`Adapting to ${dim.name} (${dim.width}x${dim.height})...`);
+      const instruction = buildInstruction(promptTemplate, {
+        ratioKey,
+        width: dim.width,
+        height: dim.height,
+        origWidth,
+        origHeight,
+      });
+      const size = snapToGptImageSize(dim.width, dim.height, options.generationModelId);
 
-    const instruction = buildInstruction(promptTemplate, {
-      ratioKey,
-      width: dim.width,
-      height: dim.height,
-      origWidth,
-      origHeight,
-    });
-    const size = snapToGptImageSize(dim.width, dim.height, options.generationModelId);
+      let outputBuffer = await tryAdaptImage(
+        analysisProvider,
+        { instruction, images: [sourceImage], size, quality: 'high', imageModel: options.generationModelId },
+        onProgress
+      );
 
-    let outputBuffer = await tryAdaptImage(
-      analysisProvider,
-      { instruction, images: [sourceImage], size, quality: 'high', imageModel: options.generationModelId },
-      onProgress
-    );
+      if (!outputBuffer) {
+        outputBuffer = await blurredContainFallback(imageBuffer, origWidth, origHeight, dim.width, dim.height);
+      }
 
-    if (!outputBuffer) {
-      outputBuffer = await blurredContainFallback(imageBuffer, origWidth, origHeight, dim.width, dim.height);
-    }
+      const finalBuffer = await fitToExact(outputBuffer, dim.width, dim.height);
+      const outputFilename = `output_${ratioKey}_${Date.now()}.png`;
+      await saveFile(OUTPUTS_DIR, outputFilename, finalBuffer);
+      onProgress(`Completed rendering aspect ratio ${ratioKey}.`);
 
-    const finalBuffer = await fitToExact(outputBuffer, dim.width, dim.height);
-    const outputFilename = `output_${ratioKey}_${Date.now()}.png`;
-    await saveFile(OUTPUTS_DIR, outputFilename, finalBuffer);
-
-    outputs.push({
-      ratio: ratioKey,
-      width: dim.width,
-      height: dim.height,
-      filename: outputFilename,
-      url: `/api/download?file=${outputFilename}`,
-    });
-    onProgress(`Completed rendering aspect ratio ${ratioKey}.`);
-  }
+      return {
+        ratio: ratioKey,
+        width: dim.width,
+        height: dim.height,
+        filename: outputFilename,
+        url: `/api/download?file=${outputFilename}`,
+      };
+    })
+  );
 
   onProgress('Orchestration pipeline finished successfully.');
   return {
@@ -191,73 +194,79 @@ async function runPsdAdaptationFlow(
   );
 
   // Lazily-built procedural fallback context (only paid for if the model fails).
-  let procedural: ProceduralContext | null = null;
-  const getProcedural = async (): Promise<ProceduralContext> => {
-    if (procedural) return procedural;
-    onProgress('Preparing procedural compositor fallback (extract + classify layers)...');
-    const layerPaths = await extractVisibleLayers(psdBuffer);
-    if (Object.keys(layerPaths).length === 0) {
-      throw new Error('No visible graphic layers found in the PSD to adapt.');
+  // Memoize the PROMISE so concurrent ratios share a single build (no races).
+  let proceduralPromise: Promise<ProceduralContext> | null = null;
+  const getProcedural = (): Promise<ProceduralContext> => {
+    if (!proceduralPromise) {
+      proceduralPromise = (async () => {
+        onProgress('Preparing procedural compositor fallback (extract + classify layers)...');
+        const layerPaths = await extractVisibleLayers(psdBuffer);
+        if (Object.keys(layerPaths).length === 0) {
+          throw new Error('No visible graphic layers found in the PSD to adapt.');
+        }
+        const classifiedLayers = await classifyLayers(analysisProvider, parsedPsd.layers, layerPaths, onProgress);
+        const layoutConstraints = await analyzeLayoutStructure(analysisProvider, parsedPsd, classifiedLayers, onProgress);
+        return { layerPaths, layoutConstraints };
+      })();
     }
-    const classifiedLayers = await classifyLayers(analysisProvider, parsedPsd.layers, layerPaths, onProgress);
-    const layoutConstraints = await analyzeLayoutStructure(analysisProvider, parsedPsd, classifiedLayers, onProgress);
-    procedural = { layerPaths, layoutConstraints };
-    return procedural;
+    return proceduralPromise;
   };
 
-  const outputs: PipelineResultFile[] = [];
+  // Process all target ratios in PARALLEL.
+  const validRatios = options.targetRatios.filter((r) => TARGET_RATIOS[r]);
+  onProgress(`Adapting ${validRatios.length} aspect ratio(s) in parallel...`);
 
-  for (const ratioKey of options.targetRatios) {
-    const dim = TARGET_RATIOS[ratioKey];
-    if (!dim) continue;
+  const outputs = await Promise.all(
+    validRatios.map(async (ratioKey): Promise<PipelineResultFile> => {
+      const dim = TARGET_RATIOS[ratioKey]!;
+      onProgress(`Adapting PSD to ${dim.name} (${dim.width}x${dim.height})...`);
 
-    onProgress(`Adapting PSD to ${dim.name} (${dim.width}x${dim.height})...`);
+      let saved = false;
+      const outputFilename = `output_${ratioKey}_${Date.now()}.png`;
 
-    let saved = false;
-    const outputFilename = `output_${ratioKey}_${Date.now()}.png`;
+      // Primary: ChatGPT-web-style image edit using the flattened preview.
+      if (previewImage) {
+        const instruction = buildInstruction(`${promptTemplate}\n\nLAYER DATA (JSON):\n${layerJson}`, {
+          ratioKey,
+          width: dim.width,
+          height: dim.height,
+          origWidth: parsedPsd.width,
+          origHeight: parsedPsd.height,
+        });
+        const size = snapToGptImageSize(dim.width, dim.height, options.generationModelId);
+        const buffer = await tryAdaptImage(
+          analysisProvider,
+          { instruction, images: [previewImage], size, quality: 'high', imageModel: options.generationModelId },
+          onProgress
+        );
+        if (buffer) {
+          const finalBuffer = await fitToExact(buffer, dim.width, dim.height);
+          await saveFile(OUTPUTS_DIR, outputFilename, finalBuffer);
+          saved = true;
+        }
+      }
 
-    // Primary: ChatGPT-web-style image edit using the flattened preview.
-    if (previewImage) {
-      const instruction = buildInstruction(`${promptTemplate}\n\nLAYER DATA (JSON):\n${layerJson}`, {
-        ratioKey,
+      // Fallback: deterministic procedural composition.
+      if (!saved) {
+        onProgress(`Falling back to procedural compositor for ${ratioKey}...`);
+        const ctx = await getProcedural();
+        const layoutPlan = await planLayout(analysisProvider, parsedPsd, ctx.layoutConstraints, ratioKey, onProgress);
+        const bgConstraint = ctx.layoutConstraints.find((c) => c.designRule === 'static-background');
+        const bgLayerPath = bgConstraint ? ctx.layerPaths[bgConstraint.id] : undefined;
+        const backgroundBuffer = await generateExpandedBackground(dim.width, dim.height, bgLayerPath);
+        await renderComposition(dim.width, dim.height, layoutPlan, ctx.layerPaths, outputFilename, backgroundBuffer);
+      }
+
+      onProgress(`Completed rendering aspect ratio ${ratioKey}.`);
+      return {
+        ratio: ratioKey,
         width: dim.width,
         height: dim.height,
-        origWidth: parsedPsd.width,
-        origHeight: parsedPsd.height,
-      });
-      const size = snapToGptImageSize(dim.width, dim.height, options.generationModelId);
-      const buffer = await tryAdaptImage(
-        analysisProvider,
-        { instruction, images: [previewImage], size, quality: 'high', imageModel: options.generationModelId },
-        onProgress
-      );
-      if (buffer) {
-        const finalBuffer = await fitToExact(buffer, dim.width, dim.height);
-        await saveFile(OUTPUTS_DIR, outputFilename, finalBuffer);
-        saved = true;
-      }
-    }
-
-    // Fallback: deterministic procedural composition.
-    if (!saved) {
-      onProgress(`Falling back to procedural compositor for ${ratioKey}...`);
-      const ctx = await getProcedural();
-      const layoutPlan = await planLayout(analysisProvider, parsedPsd, ctx.layoutConstraints, ratioKey, onProgress);
-      const bgConstraint = ctx.layoutConstraints.find((c) => c.designRule === 'static-background');
-      const bgLayerPath = bgConstraint ? ctx.layerPaths[bgConstraint.id] : undefined;
-      const backgroundBuffer = await generateExpandedBackground(dim.width, dim.height, bgLayerPath);
-      await renderComposition(dim.width, dim.height, layoutPlan, ctx.layerPaths, outputFilename, backgroundBuffer);
-    }
-
-    outputs.push({
-      ratio: ratioKey,
-      width: dim.width,
-      height: dim.height,
-      filename: outputFilename,
-      url: `/api/download?file=${outputFilename}`,
-    });
-    onProgress(`Completed rendering aspect ratio ${ratioKey}.`);
-  }
+        filename: outputFilename,
+        url: `/api/download?file=${outputFilename}`,
+      };
+    })
+  );
 
   onProgress('Orchestration pipeline finished successfully.');
   return {
@@ -302,8 +311,8 @@ async function loadPromptTemplate(
   onProgress: (message: string) => void
 ): Promise<string> {
   const candidates = [
-    path.join(process.cwd(), filename),
-    path.join(process.cwd(), '..', filename),
+    path.join(/*turbopackIgnore: true*/ process.cwd(), filename),
+    path.join(/*turbopackIgnore: true*/ process.cwd(), '..', filename),
   ];
   for (const p of candidates) {
     try {

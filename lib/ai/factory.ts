@@ -1,38 +1,27 @@
 import { AIProvider } from './interfaces';
-import { GoogleProvider } from './providers/google';
-import { AnthropicProvider } from './providers/anthropic';
 import { OpenAIProvider } from './providers/openai';
-import { OpenRouterProvider } from './providers/openrouter';
 
+/**
+ * Returns an AI provider for the given id.
+ *
+ * This build is OpenAI-only (analysis on GPT-5, generation on GPT Image 2), so
+ * the Google / Anthropic / OpenRouter providers are intentionally NOT imported
+ * here — that keeps their SDKs (and transitive deps like `semver`) out of the
+ * serverless bundle. The provider files still exist under ./providers; re-add the
+ * imports and cases here if multi-provider support is ever needed again.
+ */
 export function getAIProvider(
   providerId: string,
   modelName: string,
   headers: { get: (name: string) => string | null }
 ): AIProvider {
   const pId = providerId.toLowerCase();
-  switch (pId) {
-    case 'google': {
-      const apiKey = headers.get('x-google-key') || '';
-      return new GoogleProvider(apiKey, modelName);
-    }
-    case 'anthropic': {
-      const apiKey = headers.get('x-anthropic-key') || '';
-      const baseUrl = headers.get('x-anthropic-base') || undefined;
-      return new AnthropicProvider(apiKey, modelName, baseUrl);
-    }
-    case 'openai': {
-      const apiKey = headers.get('x-openai-key') || '';
-      const baseUrl = headers.get('x-openai-base') || undefined;
-      return new OpenAIProvider(apiKey, modelName, baseUrl);
-    }
-    case 'openrouter': {
-      const apiKey = headers.get('x-openrouter-key') || '';
-      const baseUrl = headers.get('x-openrouter-base') || undefined;
-      return new OpenRouterProvider(apiKey, modelName, baseUrl);
-    }
-    default:
-      throw new Error(`Unsupported AI provider: ${providerId}`);
+  if (pId === 'openai') {
+    const apiKey = headers.get('x-openai-key') || '';
+    const baseUrl = headers.get('x-openai-base') || undefined;
+    return new OpenAIProvider(apiKey, modelName, baseUrl);
   }
+  throw new Error(`Unsupported AI provider: ${providerId} (this build is OpenAI-only)`);
 }
 
 // Simulated update: feat: abstract AI provider interface and factory
