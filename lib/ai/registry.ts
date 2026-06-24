@@ -28,9 +28,15 @@ export const PROVIDER_REGISTRY: Record<string, ProviderConfig> = {
       },
       {
         id: 'gpt-image-2',
-        name: 'GPT Image 2',
+        name: 'GPT Image 2 (exact ratio)',
         capabilities: ['image-gen'],
-        description: 'Premium AI image generation model.'
+        description: 'Generates at arbitrary sizes, so it matches the target aspect ratio almost exactly with no stretching and only a few pixels of edge crop.'
+      },
+      {
+        id: 'gpt-image-1.5',
+        name: 'GPT Image 1.5 (high fidelity)',
+        capabilities: ['image-gen'],
+        description: 'Preserves source text, logos and colors with high input fidelity. Renders at fixed canvas sizes (1024/1536), so reaching an exact target ratio may crop more of the edges.'
       }
     ]
   }

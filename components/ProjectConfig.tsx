@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { getAnalysisModels, PROVIDER_REGISTRY } from '@/lib/ai/registry';
+import { getAnalysisModels, getGenerationModels, PROVIDER_REGISTRY } from '@/lib/ai/registry';
 import { getClientPrefs, ClientPreferences } from '@/lib/storage/clientPrefs';
 import { Settings, Play, ShieldAlert, CheckSquare, Square } from 'lucide-react';
 import Link from 'next/link';
@@ -21,6 +21,7 @@ interface ProjectConfigProps {
 export default function ProjectConfig({ onStartGeneration, isGenerating, hasFile }: ProjectConfigProps) {
   const [prefs, setPrefs] = useState<ClientPreferences | null>(null);
   const [selectedAnalysis, setSelectedAnalysis] = useState('');
+  const [selectedGeneration, setSelectedGeneration] = useState('');
   const [customModelId, setCustomModelId] = useState('');
   const [selectedRatios, setSelectedRatios] = useState<string[]>(['9x16', '4x5', '16x9']);
 
@@ -29,6 +30,10 @@ export default function ProjectConfig({ onStartGeneration, isGenerating, hasFile
     const models = getAnalysisModels();
     if (models.length > 0) {
       setSelectedAnalysis(`${models[0].providerId}:${models[0].model.id}`);
+    }
+    const genModels = getGenerationModels();
+    if (genModels.length > 0) {
+      setSelectedGeneration(`${genModels[0].providerId}:${genModels[0].model.id}`);
     }
   }, []);
 
@@ -48,13 +53,14 @@ export default function ProjectConfig({ onStartGeneration, isGenerating, hasFile
       mId = customModelId.trim();
       if (!mId) return;
     }
-    
-    // Default fallback generation model is openai:gpt-image-2
+
+    const [genPId, genMId] = (selectedGeneration || 'openai:gpt-image-2').split(':');
+
     onStartGeneration({
       analysisProviderId: pId,
       analysisModelId: mId,
-      generationProviderId: 'openai',
-      generationModelId: 'gpt-image-2',
+      generationProviderId: genPId,
+      generationModelId: genMId,
       targetRatios: selectedRatios,
     });
   };
@@ -118,6 +124,32 @@ export default function ProjectConfig({ onStartGeneration, isGenerating, hasFile
           />
         </div>
       )}
+
+      {/* Generation Model Selection */}
+      <div className="space-y-2">
+        <label className="block text-xs font-semibold text-zinc-400">Image Generation Model</label>
+        <select
+          value={selectedGeneration}
+          onChange={(e) => setSelectedGeneration(e.target.value)}
+          disabled={isGenerating}
+          className="w-full bg-zinc-950/80 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500 disabled:opacity-50"
+        >
+          {getGenerationModels().map(({ providerId, model }) => (
+            <option key={`${providerId}:${model.id}`} value={`${providerId}:${model.id}`}>
+              {PROVIDER_REGISTRY[providerId]?.name} - {model.name}
+            </option>
+          ))}
+        </select>
+        {selectedGeneration && (
+          <p className="text-[10px] text-zinc-500 leading-snug">
+            {
+              getGenerationModels().find(
+                ({ providerId, model }) => `${providerId}:${model.id}` === selectedGeneration
+              )?.model.description
+            }
+          </p>
+        )}
+      </div>
 
       {/* Target Ratios */}
       <div className="space-y-3">

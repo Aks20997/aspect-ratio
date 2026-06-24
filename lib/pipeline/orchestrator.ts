@@ -119,7 +119,7 @@ async function runImageAdaptationFlow(
       origWidth,
       origHeight,
     });
-    const size = snapToGptImageSize(dim.width, dim.height);
+    const size = snapToGptImageSize(dim.width, dim.height, options.generationModelId);
 
     let outputBuffer = await tryAdaptImage(
       analysisProvider,
@@ -225,7 +225,7 @@ async function runPsdAdaptationFlow(
         origWidth: parsedPsd.width,
         origHeight: parsedPsd.height,
       });
-      const size = snapToGptImageSize(dim.width, dim.height);
+      const size = snapToGptImageSize(dim.width, dim.height, options.generationModelId);
       const buffer = await tryAdaptImage(
         analysisProvider,
         { instruction, images: [previewImage], size, quality: 'high', imageModel: options.generationModelId },
@@ -335,21 +335,37 @@ function buildInstruction(
 }
 
 /**
- * Snaps target dimensions to a size gpt-image-2 accepts: each edge a multiple of
- * 16, aspect ratio within 1:3..3:1, and the longest edge capped at 2560px to stay
- * inside the model's standard (non-experimental) range. The final output is later
- * resized to the exact requested pixels via {@link fitToExact}.
+ * Picks the generation size for a target ratio, per model family:
+ *
+ * - gpt-image-2 family: arbitrary `WIDTHxHEIGHT` (each edge a multiple of 16,
+ *   ratio within 1:3..3:1, longest edge ≤ 2560). This matches the target ratio
+ *   almost exactly, so the final {@link fitToExact} crop is only a few pixels.
+ * - gpt-image-1 / 1.5 family: only the fixed standard sizes are allowed, so we
+ *   choose the one whose aspect ratio is closest to the target. (These models
+ *   trade exact framing for higher input fidelity.)
  */
-function snapToGptImageSize(width: number, height: number): string {
+function snapToGptImageSize(width: number, height: number, model: string): string {
+  const targetRatio = width / height;
+
+  if (model.startsWith('gpt-image-1')) {
+    const standard = [
+      { size: '1024x1024', ratio: 1024 / 1024 },
+      { size: '1536x1024', ratio: 1536 / 1024 },
+      { size: '1024x1536', ratio: 1024 / 1536 },
+    ];
+    return standard.reduce((best, cur) =>
+      Math.abs(cur.ratio - targetRatio) < Math.abs(best.ratio - targetRatio) ? cur : best
+    ).size;
+  }
+
   const round16 = (n: number) => Math.max(16, Math.round(n / 16) * 16);
 
   let w = width;
   let h = height;
 
   // Clamp aspect ratio to gpt-image-2's supported 1:3..3:1 window.
-  const ratio = w / h;
-  if (ratio > 3) w = h * 3;
-  else if (ratio < 1 / 3) h = w * 3;
+  if (targetRatio > 3) w = h * 3;
+  else if (targetRatio < 1 / 3) h = w * 3;
 
   // Cap the longest edge.
   const maxEdge = 2560;
@@ -360,13 +376,19 @@ function snapToGptImageSize(width: number, height: number): string {
   return `${round16(w)}x${round16(h)}`;
 }
 
-/** Resizes a buffer to exactly the requested dimensions (fill — no crop). */
+/**
+ * Resizes a buffer to exactly the requested dimensions WITHOUT ever stretching.
+ * Uses a uniform scale + centered crop ('cover'): every element keeps its
+ * original proportions. Because the generation size is chosen to match the
+ * target aspect ratio closely, the crop only trims a few pixels of the
+ * AI-extended background — never the design content.
+ */
 async function fitToExact(buffer: Buffer, width: number, height: number): Promise<Buffer> {
   const meta = await sharp(buffer).metadata();
   if (meta.width === width && meta.height === height) {
     return buffer;
   }
-  return sharp(buffer).resize(width, height, { fit: 'fill' }).png().toBuffer();
+  return sharp(buffer).resize(width, height, { fit: 'cover', position: 'centre' }).png().toBuffer();
 }
 
 /** Flattens an entire PSD to a PNG buffer using @webtoon/psd's compositor. */
